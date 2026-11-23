@@ -48,8 +48,13 @@
   .panel-search { display: block; width: 100%; margin-top: 8px; padding: 6px 8px; background: var(--bg0); color: var(--text0); border: 1px solid var(--border); border-radius: 4px; }
   .search-count { display: block; margin-top: 5px; font-size: 10px; text-transform: none; letter-spacing: normal; }
   .panel-collapsed .panel-label, .panel-collapsed .panel-search, .panel-collapsed .search-count, .panel-collapsed > :not(.panel-header) { display: none; }
+  .panel-collapsed .empty-project-toggle { display: none; }
+  .empty-project-toggle { margin-top: 6px; }
   .panel-collapsed .panel-header { padding: 8px 4px; }
   .panel-collapsed .panel-heading { justify-content: center; }
+  .msg.historical-only { border-left: 3px solid var(--backup-accent); background: var(--bg2); }
+  .history-badge { color: var(--backup-accent); border: 1px solid currentColor; padding: 2px 5px; border-radius: 3px; font-size: 10px; }
+  .history-legend { padding: 8px 12px; color: var(--text1); font-size: 12px; border-bottom: 1px solid var(--border); }
   [hidden] { display: none !important; }
   @media (max-width: 700px) {
     #app { --projects-width: 150px; --sessions-width: 200px; }
@@ -547,6 +552,7 @@
         </div>
       </div>
       <input class="panel-search" id="search-projects" type="search" aria-label="Search projects" placeholder="Search projects…" oninput="filterPanel('projects')">
+      <button class="btn btn-ghost empty-project-toggle" aria-pressed="false" onclick="toggleEmptyProjects()">Show empty projects</button>
       <span class="search-count" id="count-projects" aria-live="polite"></span>
     </div>
     <div id="project-list"><div class="loader">Loading…</div></div>
@@ -563,6 +569,7 @@
         </div>
       </div>
       <input class="panel-search" id="search-sessions" type="search" aria-label="Search sessions and agents" placeholder="Search sessions…" oninput="filterPanel('sessions')">
+      <button class="btn btn-ghost empty-project-toggle" aria-pressed="false" hidden onclick="toggleEmptyProjects()">Show empty projects</button>
       <span class="search-count" id="count-sessions" aria-live="polite"></span>
     </div>
     <div id="session-list">
@@ -789,6 +796,14 @@ async function refreshPanel(panel) {
   }
 }
 
+let showEmptyProjects = false;
+
+function toggleEmptyProjects() {
+  showEmptyProjects = !showEmptyProjects;
+  filterPanel('projects');
+  filterPanel('sessions');
+}
+
 // Search the list metadata only; transcript content remains untouched.
 function filterPanel(panel) {
   const list = document.getElementById(panel === 'projects' ? 'project-list' : 'session-list');
@@ -817,7 +832,8 @@ function filterPanel(panel) {
         })}`;
       }
     }
-    const visible = !query || text.toLocaleLowerCase().includes(query);
+    const visible = (showEmptyProjects || item.dataset.emptyProject !== 'true') &&
+      (!query || text.toLocaleLowerCase().includes(query));
     item.hidden = !visible;
     for (const descendant of descendants) {
       descendant.hidden = !visible;
@@ -832,7 +848,14 @@ function filterPanel(panel) {
     empty.textContent = 'No matching results';
     list.append(empty);
   }
-  empty.hidden = !query || matched > 0;
+  empty.textContent = query ? 'No matching results' : 'No nonempty projects. Use Show empty projects to reveal them.';
+  empty.hidden = matched > 0 || (!query && !items.some(item => item.dataset.emptyProject === 'true'));
+  const toggle = document.querySelector(`#panel-${panel} .empty-project-toggle`);
+  const showsProjects = panel === 'projects' ? state.mode === 'live' :
+    state.mode === 'backup' && !!state.activeBackupDate && !state.activeBackupProject;
+  toggle.hidden = !showsProjects;
+  toggle.textContent = showEmptyProjects ? 'Hide empty projects' : 'Show empty projects';
+  toggle.setAttribute('aria-pressed', String(showEmptyProjects));
   const backupProjects = state.mode === 'backup' && !state.activeBackupProject;
   input.placeholder = panel === 'projects'
     ? (state.mode === 'backup' ? 'Search backup dates…' : 'Search projects…')
@@ -916,9 +939,10 @@ function renderProjects() {
   if (!state.projects.length) { el.innerHTML = '<div class="loader">No projects found</div>'; return; }
   const projectsHtml = state.projects.map(p => `
     <div class="project-item ${state.activeProject === p.id ? 'active' : ''}"
+         data-empty-project="${p.session_count === 0 && (p.historical_segment_count || 0) === 0}"
          onclick="selectProject('${esc(p.id)}')">
       <div class="proj-label">${esc(p.label)}</div>
-      <div class="proj-meta">${p.session_count} session${p.session_count !== 1 ? 's' : ''}</div>
+      <div class="proj-meta">${p.session_count} session${p.session_count !== 1 ? 's' : ''} · ${p.historical_segment_count || 0} historical segment${p.historical_segment_count !== 1 ? 's' : ''}</div>
     </div>
   `).join('');
   const orphanCount = state.orphanedFH ? state.orphanedFH.count : '?';
@@ -1310,9 +1334,10 @@ function renderBackupProjects() {
   let html = `<div class="section-label">Projects in ${esc(state.activeBackupDate)}</div>`;
   html += state.backupProjects.map(p => `
     <div class="project-item ${state.activeBackupProject === p.id ? 'active backup' : ''}"
+         data-empty-project="${p.session_count === 0 && (p.historical_segment_count || 0) === 0}"
          onclick="selectBackupProject('${esc(p.id)}')">
       <div class="proj-label">${esc(p.label)}</div>
-      <div class="proj-meta">${p.session_count} session${p.session_count !== 1 ? 's' : ''} · backup</div>
+      <div class="proj-meta">${p.session_count} session${p.session_count !== 1 ? 's' : ''} · ${p.historical_segment_count || 0} historical segment${p.historical_segment_count !== 1 ? 's' : ''} · backup</div>
     </div>
   `).join('');
   el.innerHTML = html;
@@ -1359,10 +1384,11 @@ function renderSession(s, readonly) {
   if (grouped && expanded) {
     segmentsHtml = `<div class="agents-list">${s.segments.map(segment => `
       <div class="agent-item" data-path="${esc(segment.path)}" data-title="${esc(segment.title)}"
-           onclick="viewFileFromEl(this)">
+           data-compare-latest="${!segment.is_latest}" onclick="viewFileFromEl(this)">
         <div>
           <div class="agent-task">${esc(segment.id)}</div>
-          <div class="session-meta">${segment.continued_at ? `Continued ${esc(segment.continued_at)}` : 'Latest segment'}</div>
+          <div class="session-meta">${segment.is_latest ? 'Latest segment' : `Historical · ${esc(segment.continued_at || '')}`}</div>
+          ${!segment.is_latest ? `<div class="session-meta">${segment.total_message_count} messages · ${segment.shared_message_count} shared with latest · ${segment.absent_message_count} absent from latest</div>` : ''}
           <div class="session-actions" onclick="event.stopPropagation()">
             <button class="btn btn-ghost" onclick="openRenameModal('${esc(segment.path)}', '${esc(segment.title)}')">Rename segment</button>
             ${!readonly ? `<button class="btn btn-ghost" data-resume-command="${esc(segment.resume_command)}" onclick="copyResumeCommand(this)">Copy resume</button>` : ''}
@@ -1370,7 +1396,8 @@ function renderSession(s, readonly) {
                     data-label="${esc(segment.id)}" onclick="confirmDeleteFromEl(this)">Delete segment</button>
           </div>
         </div>
-      </div>`).join('')}</div>`;
+      </div>
+      ${!segment.is_latest ? segment.agents.map(agent => renderAgent(agent, readonly)).join('') : ''}`).join('')}</div>`;
   }
 
   let agentsHtml = '';
@@ -1394,7 +1421,7 @@ function renderSession(s, readonly) {
 
   return `
     <div class="session-item ${isActive ? 'active' : ''}"
-         data-path="${esc(s.path)}" data-title="${esc(s.title)}" data-conversation="${grouped}"
+         data-path="${esc(s.path)}" data-title="${esc(s.title)}"
          onclick="viewFileFromEl(this)">
       <div class="session-title-row">
         <div class="session-title" title="${esc(s.title)}">${esc(s.title)}</div>
@@ -1403,6 +1430,7 @@ function renderSession(s, readonly) {
       </div>
       <div class="session-meta">
         <span>${s.message_count} human msgs</span>
+        ${grouped ? `<span>${s.historical_only_count} distinct messages absent from latest</span>` : ''}
         <span>${size}</span>
         <span>${time}</span>
         ${agentCount ? `<span style="color:var(--tool)">${agentCount} agent${agentCount>1?'s':''}</span>` : ''}
@@ -1473,11 +1501,11 @@ async function copyResumeCommand(btn) {
 
 // ── Content ───────────────────────────────────────────────────────────────────
 function viewFileFromEl(el) {
-  viewFile(el.dataset.path, el.dataset.title, el.dataset.conversation === 'true');
+  viewFile(el.dataset.path, el.dataset.title, el.dataset.compareLatest === 'true');
 }
 
-async function viewFile(path, title, conversation = false) {
-  state.activeConversation = conversation;
+async function viewFile(path, title, compareLatest = false) {
+  state.compareLatest = compareLatest;
   state.activeItemPath = path;
   state.fileHistoryTab = 'conversation';
   state.fileHistoryData = null;
@@ -1488,10 +1516,13 @@ async function viewFile(path, title, conversation = false) {
   state.fileHistoryDiff = null;
   if (state.mode === 'live') renderSessions();
   else renderBackupSessions();
-  loadContent(path);
+  return loadContent(path);
 }
 
+let contentRequest = 0;
+
 async function loadContent(path, silent = false) {
+  const request = ++contentRequest;
   const area = document.getElementById('content-area');
   if (!silent) area.innerHTML = '<div class="loader" style="padding:32px">Loading…</div>';
 
@@ -1499,11 +1530,12 @@ async function loadContent(path, silent = false) {
   const canHaveHistory = isUUID(stem);
 
   const [data, histData] = await Promise.all([
-    api('GET', '/api/content', { path, conversation: state.activeConversation ? 'true' : 'false' }),
+    api('GET', '/api/content', { path, compare_latest: state.compareLatest ? 'true' : 'false' }),
     canHaveHistory
-      ? api('GET', '/api/file-history', { session_path: path, conversation: state.activeConversation ? 'true' : 'false' }).catch(() => null)
+      ? api('GET', '/api/file-history', { session_path: path }).catch(() => null)
       : Promise.resolve(null),
   ]);
+  if (request !== contentRequest || state.activeItemPath !== path) return;
   state.fileHistoryData = histData;
 
   renderContent(data, path);
@@ -1529,7 +1561,7 @@ function renderContent(data, path) {
   let html = `
     <div class="content-sticky-top">
       <div class="content-header">
-        <span class="content-title">${state.activeConversation ? 'Merged conversation' : esc(filename)}</span>
+        <span class="content-title">${data.comparison ? 'Historical segment · ' : ''}${esc(filename)}</span>
         ${isBackup ? '<span class="content-badge">backup</span>' : ''}
         <span class="content-stats">${msgCount} message${msgCount !== 1 ? 's' : ''}</span>
         <label class="content-toggle" title="Render user and assistant text as Markdown">
@@ -1546,6 +1578,7 @@ function renderContent(data, path) {
           <button class="btn-nav" title="Jump to bottom" onclick="document.getElementById('panel-content').scrollTop=document.getElementById('panel-content').scrollHeight">↓</button>
         </div>
       </div>
+      ${data.comparison ? `<div class="history-legend">${data.comparison.shared_count} shared with latest · ${data.comparison.absent_count} absent from latest. Highlighted messages exist only in this historical segment relative to latest; tool records follow the Tools toggle.</div>` : ''}
       ${tabHtml}
     </div>`;
 
@@ -1588,9 +1621,10 @@ function renderMessage(m, precedingUserUUID = null, index = 0) {
   const blocksHtml = visibleBlocks.map(b => renderBlock(b, precedingUserUUID, !isToolResultOnly)).join('');
   if (!blocksHtml.trim()) return '';
   return `
-    <div class="msg ${cls}" data-msg-uuid="${esc(m.uuid || '')}" data-msg-id="${esc(msgId)}">
+    <div class="msg ${cls} ${m.absent_from_latest === true ? 'historical-only' : ''}" data-msg-uuid="${esc(m.uuid || '')}" data-msg-id="${esc(msgId)}">
       <div class="msg-header">
         ${label}
+        ${m.absent_from_latest === true ? '<span class="history-badge">Absent from latest</span>' : ''}
         ${ts ? `<span class="msg-timestamp">${ts}</span>` : ''}
         <button class="msg-toggle" onclick="toggleMessageCollapse(this)">${collapsed ? 'Expand' : 'Collapse'}</button>
       </div>

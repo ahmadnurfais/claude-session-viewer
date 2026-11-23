@@ -425,22 +425,68 @@ def _continuation_chains(records_by_id: dict) -> list:
     return chains
 
 
-def _merged_records(segments: list) -> list:
-    merged = []
-    seen = set()
-    for records in segments:
-        for record in records:
-            if record.get("type") not in ("user", "assistant"):
+_summary_cache = {}
+
+
+def _transcript_summary(path: Path) -> dict:
+    stat = path.stat()
+    key = str(path.resolve())
+    signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    cached = _summary_cache.get(key)
+    if cached and cached[0] == signature:
+        return cached[1]
+    summary = {
+        "ids": set(), "links": [], "human_count": 0, "record_count": 0,
+        "title": "", "fallback_title": "", "message_time": None,
+    }
+    with path.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            try:
+                record = json.loads(line)
+            except ValueError:
                 continue
-            uuid = record.get("uuid")
-            if uuid and uuid in seen:
+            if not isinstance(record, dict):
                 continue
-            if uuid:
-                seen.add(uuid)
-            merged.append(record)
-    # Stable sorting keeps equal timestamps in transcript order.
-    merged.sort(key=lambda record: _message_time(record) or 0)
-    return merged
+            summary["record_count"] += 1
+            kind = record.get("type")
+            if kind == "continued-in":
+                summary["links"].append(record)
+            if kind in ("custom-title", "agent-name", "ai-title"):
+                title = _first_user_title([record])
+                if title:
+                    summary["title"] = title
+            if not summary["fallback_title"] and kind == "user":
+                summary["fallback_title"] = _first_user_title([record])
+            if kind in ("user", "assistant"):
+                if record.get("uuid"):
+                    summary["ids"].add(record["uuid"])
+                timestamp = _message_time(record)
+                if timestamp is not None:
+                    summary["message_time"] = max(summary["message_time"] or timestamp, timestamp)
+                summary["human_count"] += bool(_human_message(record))
+    _summary_cache[key] = (signature, summary)
+    return summary
+
+
+def _project_summaries(project: Path) -> dict:
+    paths = [path for path in project.glob("*.jsonl") if is_uuid(path.stem)]
+    active = {str(path.resolve()) for path in paths}
+    for key in list(_summary_cache):
+        if Path(key).parent == project.resolve() and key not in active:
+            del _summary_cache[key]
+        elif not Path(key).exists():
+            del _summary_cache[key]
+    return {path.stem: _transcript_summary(path) for path in paths}
+
+
+def _summary_chains(summaries: dict) -> list:
+    return _continuation_chains({sid: summary["links"] for sid, summary in summaries.items()})
+
+
+def _project_counts(project: Path) -> dict:
+    summaries = _project_summaries(project)
+    chains = _summary_chains(summaries)
+    return {"session_count": len(chains), "historical_segment_count": len(summaries) - len(chains)}
 
 
 def _build_sessions(proj: Path) -> dict:
@@ -481,13 +527,11 @@ def _build_sessions(proj: Path) -> dict:
             orphaned_agents.append(entry)
 
     sessions = []
-    records_by_id = {}
+    summaries = _project_summaries(proj)
     for sf in session_files:
         sid = sf.stem
-        records = read_jsonl(sf)
-        records_by_id[sid] = records
-        user_msgs = [r for r in records if _human_message(r)]
-        title = _first_user_title(records) or sid
+        summary = summaries[sid]
+        title = summary["title"] or summary["fallback_title"] or sid
 
         subagent_dir = proj / sid / "subagents"
         subagents = []
@@ -521,9 +565,9 @@ def _build_sessions(proj: Path) -> dict:
         sessions.append({
             "id": sid,
             "title": title,
-            "message_count": len(user_msgs),
-            "record_count": len(records),
-            "mtime": sf.stat().st_mtime,
+            "message_count": summary["human_count"],
+            "record_count": summary["record_count"],
+            "mtime": summary["message_time"] or sf.stat().st_mtime,
             "size_bytes": sf.stat().st_size,
             "agents": all_agents,
             "path": str(sf),
@@ -532,28 +576,24 @@ def _build_sessions(proj: Path) -> dict:
 
     by_id = {session["id"]: session for session in sessions}
     conversations = []
-    for chain in _continuation_chains(records_by_id):
+    for chain in _summary_chains(summaries):
         segments = [by_id[sid] for sid in chain]
-        records = _merged_records([records_by_id[sid] for sid in chain])
         latest = dict(segments[-1])
-        times = [_message_time(record) for record in records]
-        latest["mtime"] = max(
-            (value for value in times if value is not None),
-            default=max(segment["mtime"] for segment in segments),
-        )
-        latest["message_count"] = sum(_human_message(record) for record in records)
-        latest["segments"] = segments
-        latest["size_bytes"] = sum(segment["size_bytes"] for segment in segments)
-        agents = {}
+        latest_ids = summaries[chain[-1]]["ids"]
+        historical_only = set()
         for segment in segments:
-            for agent in segment["agents"]:
-                agents[agent["path"]] = agent
+            summary = summaries[segment["id"]]
+            absent = summary["ids"] - latest_ids
+            historical_only.update(absent)
+            segment["is_latest"] = segment["id"] == chain[-1]
+            segment["total_message_count"] = len(summary["ids"])
+            segment["shared_message_count"] = len(summary["ids"] & latest_ids)
+            segment["absent_message_count"] = len(absent)
             segment["continued_at"] = next((
-                record.get("timestamp")
-                for record in records_by_id[segment["id"]]
-                if record.get("type") == "continued-in"
+                record.get("timestamp") for record in summary["links"]
             ), None)
-        latest["agents"] = list(agents.values())
+        latest["segments"] = segments
+        latest["historical_only_count"] = len(historical_only)
         conversations.append(latest)
     conversations.sort(key=lambda session: session["mtime"], reverse=True)
     return {"sessions": conversations, "orphaned_agents": orphaned_agents}
@@ -694,11 +734,10 @@ def list_projects():
     for item in sorted(PROJECTS_BASE.iterdir()):
         if not item.is_dir():
             continue
-        sessions = [f for f in item.glob("*.jsonl") if is_uuid(f.stem)]
         result.append({
             "id": item.name,
             "label": item.name.lstrip("-").replace("-", "/"),
-            "session_count": len(sessions),
+            **_project_counts(item),
         })
     return result
 
@@ -761,11 +800,10 @@ def list_backup_projects(date: str):
     for item in sorted(proj_dir.iterdir()):
         if not item.is_dir():
             continue
-        sessions = [f for f in item.glob("*.jsonl") if is_uuid(f.stem)]
         result.append({
             "id": item.name,
             "label": item.name.lstrip("-").replace("-", "/"),
-            "session_count": len(sessions),
+            **_project_counts(item),
         })
     return result
 
@@ -882,20 +920,25 @@ def _parse_blocks(content) -> List[dict]:
 
 
 @app.get("/api/content")
-def get_content(path: str = Query(...), conversation: bool = False):
+def get_content(path: str = Query(...), compare_latest: bool = False):
     file_path = _safe_path(Path(path))
     records = read_jsonl(file_path)
-    if conversation and is_uuid(file_path.stem):
-        records_by_id = {
-            candidate.stem: read_jsonl(candidate)
-            for candidate in file_path.parent.glob("*.jsonl")
-            if is_uuid(candidate.stem)
-        }
+    latest_ids = None
+    comparison = None
+    if compare_latest and is_uuid(file_path.stem):
+        summaries = _project_summaries(file_path.parent)
         chain = next((
-            chain for chain in _continuation_chains(records_by_id)
+            chain for chain in _summary_chains(summaries)
             if file_path.stem in chain
         ), [file_path.stem])
-        records = _merged_records([records_by_id.get(sid, []) for sid in chain])
+        if file_path.stem != chain[-1]:
+            latest_ids = summaries[chain[-1]]["ids"]
+            selected_ids = summaries[file_path.stem]["ids"]
+            comparison = {
+                "latest_session_id": chain[-1],
+                "shared_count": len(selected_ids & latest_ids),
+                "absent_count": len(selected_ids - latest_ids),
+            }
     messages = []
     for r in records:
         if r.get("type") not in ("user", "assistant"):
@@ -910,9 +953,13 @@ def get_content(path: str = Query(...), conversation: bool = False):
             "role": role,
             "timestamp": r.get("timestamp"),
             "is_sidechain": r.get("isSidechain", False),
+            "absent_from_latest": (
+                r["uuid"] not in latest_ids
+                if latest_ids is not None and r.get("uuid") else None
+            ),
             "blocks": blocks,
         })
-    return {"messages": messages, "path": str(file_path)}
+    return {"messages": messages, "path": str(file_path), "comparison": comparison}
 
 
 # ── API: delete (live only) ───────────────────────────────────────────────────
@@ -970,77 +1017,14 @@ def get_file_history_diff(path_b: str = Query(...), path_a: str = Query(default=
     return {"diff": "".join(diff_lines), "unchanged": not bool(diff_lines)}
 
 
-def _get_conversation_files(session_path: Path) -> dict:
-    records_by_id = {
-        candidate.stem: read_jsonl(candidate)
-        for candidate in session_path.parent.glob("*.jsonl")
-        if is_uuid(candidate.stem)
-    }
-    chain = next((
-        chain for chain in _continuation_chains(records_by_id)
-        if session_path.stem in chain
-    ), [session_path.stem])
-    try:
-        relative = session_path.resolve().relative_to(BACKUPS_BASE.resolve())
-        history_base = BACKUPS_BASE / relative.parts[0] / "file-history"
-    except ValueError:
-        history_base = FILE_HISTORY_BASE
-
-    files = {}
-    for segment_index, sid in enumerate(chain):
-        history = _get_session_files(session_path.parent / f"{sid}.jsonl")
-        for file in history["files"]:
-            versions = files.setdefault(file["name"], {})
-            for version in file["versions"]:
-                identity = (
-                    version["filename"], version["version"], version["backup_time"],
-                )
-                available = False
-                if version["filename"]:
-                    candidate = history_base / sid / version["filename"]
-                    try:
-                        candidate = _safe_path(candidate)
-                        available = candidate.is_file()
-                    except HTTPException:
-                        pass
-                entry = {
-                    **version,
-                    "source_session_id": sid,
-                    "source_version": version["version"],
-                    "has_content": available,
-                    "segment_index": segment_index,
-                }
-                existing = versions.get(identity)
-                if existing is None or (available and not existing["has_content"]):
-                    versions[identity] = entry
-
-    result = []
-    for name, versions in sorted(files.items()):
-        ordered = sorted(versions.values(), key=lambda version: (
-            _message_time({"timestamp": version["backup_time"]}) or 0,
-            version["segment_index"],
-            version["source_version"],
-        ))
-        for index, version in enumerate(ordered, 1):
-            version["version"] = index
-            del version["segment_index"]
-        result.append({"name": name, "version_count": len(ordered), "versions": ordered})
-    return {
-        "session_id": session_path.stem,
-        "session_ids": chain,
-        "files": result,
-        "has_file_history": bool(result),
-    }
-
-
 @app.get("/api/file-history")
-def get_file_history(session_path: str = Query(...), conversation: bool = False):
+def get_file_history(session_path: str = Query(...)):
     fp = _safe_path(Path(session_path))
     if not fp.exists():
         raise HTTPException(404, "Session not found")
     if not is_uuid(fp.stem):
         raise HTTPException(400, "Not a UUID session")
-    return _get_conversation_files(fp) if conversation else _get_session_files(fp)
+    return _get_session_files(fp)
 
 
 @app.get("/api/file-history/orphans")
