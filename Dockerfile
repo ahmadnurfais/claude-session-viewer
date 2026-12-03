@@ -10,7 +10,8 @@ COPY tests/markdown-renderer.test.mjs tests/markdown-renderer.test.mjs
 RUN npm run test:markdown
 RUN mkdir -p /assets && \
     cp node_modules/marked/lib/marked.umd.js /assets/marked.umd.js && \
-    cp node_modules/dompurify/dist/purify.min.js /assets/purify.min.js
+    cp node_modules/dompurify/dist/purify.min.js /assets/purify.min.js && \
+    cp node_modules/github-markdown-css/github-markdown-dark.css /assets/github-markdown-dark.css
 
 FROM python:3.12-slim
 

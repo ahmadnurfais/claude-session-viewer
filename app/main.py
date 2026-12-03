@@ -11,7 +11,7 @@ from typing import List, Optional, Dict
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
@@ -26,6 +26,7 @@ app = FastAPI(title="Claude Session Viewer")
 PROJECTS_BASE = Path("/claude/projects")
 BACKUPS_BASE = Path(os.getenv("BACKUP_DIR", "/backups"))
 FILE_HISTORY_BASE = Path(os.getenv("FILE_HISTORY_BASE", "/claude/file-history"))
+CLAUDE_CODE_PACKAGE = Path(os.getenv("CLAUDE_CODE_PACKAGE", "/claude/cli/package.json"))
 AUTO_BACKUP_ENABLED = os.getenv("AUTO_BACKUP_ENABLED", "true").lower() in ("1", "true", "yes", "on")
 
 
@@ -571,7 +572,7 @@ def _build_sessions(proj: Path) -> dict:
             "size_bytes": sf.stat().st_size,
             "agents": all_agents,
             "path": str(sf),
-            "resume_command": f"claude --resume {sid}",
+            "resume_command": f"claude --resume {sid} --dangerously-skip-permissions",
         })
 
     by_id = {session["id"]: session for session in sessions}
@@ -919,6 +920,50 @@ def _parse_blocks(content) -> List[dict]:
     return blocks
 
 
+def _user_command(record: dict, role: str, blocks: List[dict]) -> Optional[dict]:
+    if role != "user" or record.get("isMeta"):
+        return None
+    text = "\n".join(
+        block["text"] for block in blocks if block["type"] == "text"
+    ).strip()
+    match = re.fullmatch(
+        r"(?:<command-message>[^<]*</command-message>\s*)?"
+        r"<command-name>(/[^<\s]+)</command-name>\s*"
+        r"(?:<command-args>(.*)</command-args>\s*)?",
+        text,
+        re.DOTALL,
+    )
+    if not match:
+        return None
+    return {"name": match.group(1), "args": match.group(2) or ""}
+
+
+def _message_category(record: dict, role: str, blocks: List[dict]) -> str:
+    if role != "user":
+        return role
+    if blocks and all(block["type"] == "tool_result" for block in blocks):
+        return "tool-result"
+    text = "\n".join(
+        block["text"] for block in blocks if block["type"] == "text"
+    ).lstrip()
+    if text.startswith("Base directory for this skill:"):
+        return "skill"
+    if _user_command(record, role, blocks):
+        return "user-command"
+    if record.get("isMeta") or re.match(
+        r"<(?:system-reminder|task-notification|local-command-caveat|"
+        r"local-command-stdout|local-command-stderr|command-name|"
+        r"command-message|command-args)(?:\s|>)",
+        text,
+    ) or text.startswith((
+        "[Request interrupted by user]",
+        "[Request interrupted by user for tool use]",
+        "[Your previous response had no visible output.",
+    )):
+        return "harness-system"
+    return "user"
+
+
 @app.get("/api/content")
 def get_content(path: str = Query(...), compare_latest: bool = False):
     file_path = _safe_path(Path(path))
@@ -951,6 +996,8 @@ def get_content(path: str = Query(...), compare_latest: bool = False):
         messages.append({
             "uuid": r.get("uuid"),
             "role": role,
+            "category": _message_category(r, role, blocks),
+            "command": _user_command(r, role, blocks),
             "timestamp": r.get("timestamp"),
             "is_sidechain": r.get("isSidechain", False),
             "absent_from_latest": (
@@ -1136,4 +1183,15 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 @app.get("/")
 def root():
-    return FileResponse("static/index.html")
+    title = "Claude Code (version unavailable)"
+    try:
+        package = json.loads(CLAUDE_CODE_PACKAGE.read_text())
+        version = package["version"]
+        if package.get("name") == "@anthropic-ai/claude-code" and re.fullmatch(
+            r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version
+        ):
+            title = f"Claude Code v{version}"
+    except (OSError, ValueError, KeyError, TypeError):
+        logging.warning("Cannot read Claude Code version from %s", CLAUDE_CODE_PACKAGE)
+    html = Path("static/index.html").read_text()
+    return HTMLResponse(html.replace("{{CLAUDE_CODE_TITLE}}", title))
