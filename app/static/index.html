@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Claude Session Viewer</title>
 <link rel="stylesheet" href="/static/vendor/github-markdown-dark.css" />
+<link rel="stylesheet" href="/static/mobile.css" />
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -57,10 +58,6 @@
   .history-badge { color: var(--backup-accent); border: 1px solid currentColor; padding: 2px 5px; border-radius: 3px; font-size: 10px; }
   .history-legend { padding: 8px 12px; color: var(--text1); font-size: 12px; border-bottom: 1px solid var(--border); }
   [hidden] { display: none !important; }
-  @media (max-width: 700px) {
-    #app { --projects-width: 150px; --sessions-width: 200px; }
-    header { overflow-x: auto; }
-  }
 
   /* ── Header ── */
   header {
@@ -536,6 +533,24 @@
     </div>
   </header>
 
+  <nav class="mobile-navigation" aria-label="Viewer panels">
+    <button type="button" data-mobile-panel="projects" aria-controls="panel-projects"
+            aria-current="page" onclick="showMobilePanel('projects')">
+      Projects
+    </button>
+    <button type="button" data-mobile-panel="sessions" aria-controls="panel-sessions"
+            onclick="showMobilePanel('sessions')">
+      Sessions
+    </button>
+    <button type="button" data-mobile-panel="content" aria-controls="panel-content"
+            onclick="showMobilePanel('content')">
+      Content
+    </button>
+    <button type="button" id="mobile-backup-projects" hidden onclick="showBackupProjects()">
+      ‹ Backup projects
+    </button>
+  </nav>
+
   <!-- Left panel -->
   <div id="panel-projects">
     <div class="panel-header" id="panel-projects-header">
@@ -608,6 +623,19 @@
   </div>
 </div>
 
+<!-- Copy resume fallback modal -->
+<div class="modal-overlay" id="modal-copy-resume">
+  <div class="modal">
+    <h3>Copy resume command</h3>
+    <p>Select and copy the command below.</p>
+    <textarea id="copy-resume-input" class="rename-input" rows="5" readonly
+              aria-label="Resume command"></textarea>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-copy-resume')">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- Run backup modal -->
 <div class="modal-overlay" id="modal-backup">
   <div class="modal">
@@ -637,6 +665,7 @@
 <script src="/static/vendor/marked.umd.js"></script>
 <script src="/static/vendor/purify.min.js"></script>
 <script src="/static/markdown.js"></script>
+<script src="/static/mobile.js"></script>
 <script>
 // ── State ─────────────────────────────────────────────────────────────────────
 const state = {
@@ -892,6 +921,7 @@ for (const panel of ['projects', 'sessions']) {
 // ── Mode toggle ───────────────────────────────────────────────────────────────
 function setMode(mode) {
   state.mode = mode;
+  showMobilePanel('projects');
   document.getElementById('btn-live').classList.toggle('active', mode === 'live');
   document.getElementById('btn-backup').classList.toggle('active', mode === 'backup');
   document.getElementById('panel-projects-header').classList.toggle('backup-mode', mode === 'backup');
@@ -954,6 +984,7 @@ function renderProjects() {
 function selectProject(id) {
   if (state.activeProject !== id) resetSessionSearch();
   state.activeProject = id;
+  showMobilePanel('sessions');
   state.activeOrphanSession = null;
   state.expandedSessions = new Set();
   renderProjects();
@@ -994,6 +1025,7 @@ async function loadOrphanedFH() {
 
 async function selectOrphanedFHProject() {
   state.activeProject = '__orphaned_fh__';
+  showMobilePanel('sessions');
   state.activeOrphanSession = null;
   state.activeItemPath = null;
   renderProjects();
@@ -1049,6 +1081,7 @@ const orphanViewer = {
 
 async function selectOrphanSession(sessionId) {
   state.activeOrphanSession = sessionId;
+  showMobilePanel('content');
   orphanViewer.files = null;
   orphanViewer.activeBase = null;
   orphanViewer.activeVersion = null;
@@ -1282,6 +1315,7 @@ async function selectBackupDate(date) {
   resetSessionSearch();
   state.activeBackupDate = date;
   state.activeBackupProject = null;
+  showMobilePanel('sessions');
   state.backupExpandedSessions = new Set();
   renderBackupDates();
   document.getElementById('session-list').innerHTML = '<div class="loader">Loading…</div>';
@@ -1341,6 +1375,7 @@ function renderBackupProjects() {
 async function selectBackupProject(id) {
   if (state.activeBackupProject !== id) resetSessionSearch();
   state.activeBackupProject = id;
+  showMobilePanel('sessions');
   state.backupExpandedSessions = new Set();
   renderBackupProjects();
   document.getElementById('panel-sessions-label').textContent = `Sessions · ${state.activeBackupDate}`;
@@ -1488,7 +1523,17 @@ function toggleAgents(sessionId, readonly) {
 async function copyResumeCommand(btn) {
   const command = btn.dataset.resumeCommand || '';
   if (!command) return;
-  await navigator.clipboard.writeText(command);
+  try {
+    await navigator.clipboard.writeText(command);
+  } catch (_) {
+    // LAN HTTP addresses do not expose the secure-context Clipboard API.
+    const input = document.getElementById('copy-resume-input');
+    input.value = command;
+    document.getElementById('modal-copy-resume').classList.add('open');
+    input.focus();
+    input.select();
+    return;
+  }
   const old = btn.textContent;
   btn.textContent = 'Copied';
   setTimeout(() => { btn.textContent = old; }, 900);
@@ -1502,6 +1547,7 @@ function viewFileFromEl(el) {
 async function viewFile(path, title, compareLatest = false) {
   state.compareLatest = compareLatest;
   state.activeItemPath = path;
+  showMobilePanel('content');
   state.fileHistoryTab = 'conversation';
   state.fileHistoryData = null;
   state.fileHistoryActiveFile = null;

@@ -1,0 +1,266 @@
+/* Loaded before the existing styles; scoped selectors retain mobile overrides. */
+.mobile-navigation {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  html body {
+    overflow: hidden;
+  }
+
+  body #app {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: 100vh;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+    padding-left: env(safe-area-inset-left);
+  }
+
+  #app header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  #app .logo {
+    flex: 1 1 150px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  #app .header-sep {
+    display: none;
+  }
+
+  #app .backup-info {
+    order: 3;
+    width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #app .header-right {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+
+  /* Reading retains panel navigation and compact session controls. */
+  #app[data-mobile-panel="content"] {
+    grid-template-rows: 0 auto minmax(0, 1fr);
+  }
+
+  #app[data-mobile-panel="content"] > header {
+    display: none;
+  }
+
+  #app .mobile-navigation {
+    grid-row: 2;
+  }
+
+  #app .content-sticky-top {
+    position: sticky;
+    top: 0;
+  }
+
+  #app .panel-header {
+    position: static;
+  }
+
+  #app .mobile-navigation {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 8px;
+    background: var(--bg1);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mobile-navigation button {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg2);
+    color: var(--text1);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .mobile-navigation button[aria-current] {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+
+  #app > #panel-projects,
+  #app > #panel-sessions,
+  #app > #panel-content {
+    display: none;
+    grid-column: 1;
+    grid-row: 3;
+    min-height: 0;
+    border-right: none;
+    overscroll-behavior-y: contain;
+  }
+
+  #app[data-mobile-panel="projects"] > #panel-projects,
+  #app[data-mobile-panel="sessions"] > #panel-sessions,
+  #app[data-mobile-panel="content"] > #panel-content {
+    display: block;
+  }
+
+  #app .panel-collapsed .panel-label,
+  #app .panel-collapsed .panel-search,
+  #app .panel-collapsed .search-count,
+  #app .panel-collapsed .empty-project-toggle,
+  #app .panel-collapsed > :not(.panel-header) {
+    display: block;
+  }
+
+  #app .panel-collapsed .panel-header {
+    padding: 10px 12px 8px;
+  }
+
+  #app .panel-collapsed .panel-heading {
+    justify-content: space-between;
+  }
+
+  #app .panel-collapsed .panel-controls {
+    flex-direction: row;
+  }
+
+  #app #collapse-projects,
+  #app #collapse-sessions {
+    display: none;
+  }
+
+  #app .content-header,
+  #app .msg-header,
+  #app .tool-header,
+  #app .session-actions,
+  #app .backup-meta {
+    flex-wrap: wrap;
+  }
+
+  #app .content-header {
+    gap: 4px;
+    padding: 4px;
+  }
+
+  #app .content-title,
+  #app .content-stats,
+  #app .content-badge {
+    display: none;
+  }
+
+  #app .content-nav {
+    margin-left: auto;
+  }
+
+  #app .content-tabs {
+    padding: 0 4px;
+    flex-wrap: wrap;
+  }
+
+  #app #messages {
+    padding: 8px;
+    gap: 10px;
+  }
+
+  #app .msg-body {
+    padding: 8px;
+  }
+
+  #app .msg-timestamp {
+    overflow-wrap: anywhere;
+  }
+
+  #app .tool-name,
+  #app .tool-type-label,
+  #app .agent-meta,
+  #app .trigger-tool-row,
+  #app .file-content,
+  #app .diff-viewer {
+    overflow-wrap: anywhere;
+  }
+
+  #app .file-content {
+    white-space: pre-wrap;
+  }
+
+  #app .agent-item > div,
+  #app .agent-task,
+  #app .file-entry-name {
+    min-width: 0;
+  }
+
+  #app .empty-state {
+    height: auto !important;
+    min-height: 40dvh;
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  body .modal-overlay {
+    padding: 12px;
+  }
+
+  .modal-overlay .modal {
+    width: 100%;
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    padding: 16px;
+  }
+
+  body #toast {
+    max-width: calc(100% - 24px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  #app .panel-search,
+  .modal .rename-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  body button,
+  #app .version-btn,
+  #app .content-toggle,
+  .modal .scope-option,
+  .modal .check-item {
+    min-height: 44px;
+  }
+
+  body button,
+  #app .version-btn {
+    min-width: 44px;
+  }
+
+  #app .content-toggle,
+  .modal .scope-option,
+  .modal .check-item {
+    padding: 8px 0;
+  }
+
+  #app .project-item,
+  #app .session-item,
+  #app .agent-item,
+  #app .backup-date-item,
+  #app .msg-header,
+  #app .tool-header {
+    min-height: 44px;
+  }
+
+  #app .rename-btn,
+  #app .orphan-del-btn {
+    opacity: 1;
+  }
+}
