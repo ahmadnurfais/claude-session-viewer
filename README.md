@@ -11,6 +11,7 @@ This project was built to make that history easier to use:
 - Browse Claude Code sessions by project instead of raw files.
 - Read conversations with user, assistant, tool use, and tool result blocks rendered together.
 - Inspect agent and subagent JSONL files from the same UI.
+- View and search live sessions by their `@name` cross-session messaging name.
 - View file-history snapshots and diffs linked from a session.
 - Rename or delete sessions through a UI with explicit confirmation.
 - Browse backup copies without touching live Claude state.
@@ -42,6 +43,7 @@ Windows (WSL) and macOS can still run it through Docker, but you may need to adj
 
 - `~/.claude/projects` is mounted read-write as `/claude/projects` so confirmed deletes and renames can update Claude session files.
 - `~/.claude/file-history` is mounted as `/claude/file-history` so the viewer can show file snapshots and diffs linked from session JSONL records.
+- `~/.claude/sessions` is mounted read-only as `/claude/sessions`. The viewer matches JSON metadata by `sessionId` to show messaging names beside live session titles. Reloading the session list refreshes these names. Missing metadata leaves the name blank; backup listings do not use live metadata.
 - Project session files, `agent-*.jsonl` files, subagent directories, and `file-history-snapshot` records drive the UI.
 
 All important paths are configurable through Docker Compose environment variables and volume mounts:
@@ -49,6 +51,7 @@ All important paths are configurable through Docker Compose environment variable
 - `BACKUP_DIR` controls where backups are written inside the container.
 - `BACKUP_RETENTION_DAYS` controls automatic backup pruning. Set it to a number of days, or `0` to keep backups forever.
 - `FILE_HISTORY_BASE` controls where the container reads Claude file-history snapshots.
+- `SESSIONS_BASE` controls where the container reads session messaging metadata.
 - `AUTO_BACKUP_ENABLED` controls startup and midnight scheduled backups. Set it to `false` to disable automatic backups while keeping manual backups available.
 - `TZ` controls the container timezone used for backup date folders and scheduled backup timing.
 

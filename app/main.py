@@ -26,8 +26,14 @@ app = FastAPI(title="Claude Session Viewer")
 PROJECTS_BASE = Path("/claude/projects")
 BACKUPS_BASE = Path(os.getenv("BACKUP_DIR", "/backups"))
 FILE_HISTORY_BASE = Path(os.getenv("FILE_HISTORY_BASE", "/claude/file-history"))
+SESSIONS_BASE = Path(os.getenv("SESSIONS_BASE", "/claude/sessions"))
 CLAUDE_CODE_PACKAGE = Path(os.getenv("CLAUDE_CODE_PACKAGE", "/claude/cli/package.json"))
-AUTO_BACKUP_ENABLED = os.getenv("AUTO_BACKUP_ENABLED", "true").lower() in ("1", "true", "yes", "on")
+AUTO_BACKUP_ENABLED = os.getenv("AUTO_BACKUP_ENABLED", "true").lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 
 def _parse_backup_retention_days(raw: str) -> Optional[int]:
@@ -40,11 +46,11 @@ def _parse_backup_retention_days(raw: str) -> Optional[int]:
     return None if days == 0 else days
 
 
-BACKUP_RETENTION_DAYS = _parse_backup_retention_days(os.getenv("BACKUP_RETENTION_DAYS", "30"))
-
-UUID_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+BACKUP_RETENTION_DAYS = _parse_backup_retention_days(
+    os.getenv("BACKUP_RETENTION_DAYS", "30")
 )
+
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 # ── WebSocket broadcast ───────────────────────────────────────────────────────
 
@@ -102,10 +108,15 @@ async def _startup():
         today = datetime.now().strftime("%Y-%m-%d")
         today_dir = BACKUPS_BASE / today / "projects"
         if not today_dir.exists():
-            logging.info("BACKUP: No backup found for today (%s) — running startup backup", today)
+            logging.info(
+                "BACKUP: No backup found for today (%s) — running startup backup", today
+            )
             asyncio.create_task(_run_backup(projects=["all"], trigger="startup"))
         else:
-            logging.info("BACKUP: Today's backup already exists (%s), skipping startup backup", today)
+            logging.info(
+                "BACKUP: Today's backup already exists (%s), skipping startup backup",
+                today,
+            )
 
         # Start the midnight scheduler as a long-lived asyncio task
         asyncio.create_task(_midnight_scheduler())
@@ -136,7 +147,9 @@ async def _midnight_scheduler():
     while True:
         now = datetime.now()
         # Next midnight
-        tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        tomorrow = (now + timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
         wait_seconds = (tomorrow - now).total_seconds()
         logging.info(
             "BACKUP: Next scheduled backup in %.0f seconds (at %s)",
@@ -175,7 +188,9 @@ async def _run_backup(projects: List[str], trigger: str):
             else [p for p in all_projects if p.name in projects]
         )
 
-        logging.info("BACKUP: Starting %s backup — %d project(s) to copy", trigger, len(targets))
+        logging.info(
+            "BACKUP: Starting %s backup — %d project(s) to copy", trigger, len(targets)
+        )
         for proj in targets:
             dest = projects_backup_dir / proj.name
             if dest.exists():
@@ -196,7 +211,9 @@ async def _run_backup(projects: List[str], trigger: str):
                             shutil.rmtree(fh_dest)
                         shutil.copytree(str(fh_src), str(fh_dest))
                         fh_sessions_backed_up += 1
-            logging.info("BACKUP: Copied file-history for %d session(s)", fh_sessions_backed_up)
+            logging.info(
+                "BACKUP: Copied file-history for %d session(s)", fh_sessions_backed_up
+            )
 
         # Write / update backup-info.json
         info_path = backup_date_dir / "backup-info.json"
@@ -207,7 +224,9 @@ async def _run_backup(projects: List[str], trigger: str):
             except Exception:
                 pass
 
-        existing_projects = existing_info.get("domains", {}).get("projects", {}).get("projects", [])
+        existing_projects = (
+            existing_info.get("domains", {}).get("projects", {}).get("projects", [])
+        )
         all_projects_list = list(set(existing_projects + backed_up))
 
         info = {
@@ -227,8 +246,12 @@ async def _run_backup(projects: List[str], trigger: str):
         }
         info_path.write_text(json.dumps(info, indent=2))
 
-        logging.info("BACKUP: Backup complete — %d project(s), %d file-history session(s) backed up to %s",
-                     len(backed_up), fh_sessions_backed_up, today)
+        logging.info(
+            "BACKUP: Backup complete — %d project(s), %d file-history session(s) backed up to %s",
+            len(backed_up),
+            fh_sessions_backed_up,
+            today,
+        )
 
         # Prune old backups
         _prune_backups()
@@ -264,6 +287,7 @@ def _prune_backups():
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def is_uuid(s: str) -> bool:
     return bool(UUID_RE.match(s))
@@ -344,7 +368,11 @@ def _agent_info(path: Path) -> dict:
 
 def _safe_path(path: Path) -> Path:
     resolved = path.resolve()
-    for allowed_base in (PROJECTS_BASE.resolve(), BACKUPS_BASE.resolve(), FILE_HISTORY_BASE.resolve()):
+    for allowed_base in (
+        PROJECTS_BASE.resolve(),
+        BACKUPS_BASE.resolve(),
+        FILE_HISTORY_BASE.resolve(),
+    ):
         try:
             resolved.relative_to(allowed_base)
             return resolved
@@ -367,7 +395,11 @@ def _message_time(record: dict) -> Optional[float]:
 
 
 def _human_message(record: dict) -> bool:
-    if record.get("type") != "user" or record.get("isSidechain") or record.get("isMeta"):
+    if (
+        record.get("type") != "user"
+        or record.get("isSidechain")
+        or record.get("isMeta")
+    ):
         return False
     content = record.get("message", {}).get("content", "")
     if isinstance(content, list):
@@ -378,11 +410,16 @@ def _human_message(record: dict) -> bool:
         )
     if not isinstance(content, str) or not content.strip():
         return False
-    return not content.lstrip().startswith((
-        "<task-notification>", "<system-reminder>", "<local-command",
-        "Base directory for this skill:", "[Request interrupted by user]",
-        "[Your previous response had no visible output.",
-    ))
+    return not content.lstrip().startswith(
+        (
+            "<task-notification>",
+            "<system-reminder>",
+            "<local-command",
+            "Base directory for this skill:",
+            "[Request interrupted by user]",
+            "[Your previous response had no visible output.",
+        )
+    )
 
 
 def _continuation_chains(records_by_id: dict) -> list:
@@ -409,9 +446,10 @@ def _continuation_chains(records_by_id: dict) -> list:
             trail.append(current)
             current = edges[current]
         if current in trail:
-            cycles.update(trail[trail.index(current):])
+            cycles.update(trail[trail.index(current) :])
     edges = {
-        sid: target for sid, target in edges.items()
+        sid: target
+        for sid, target in edges.items()
         if sid not in cycles and target not in cycles
     }
     children = set(edges.values())
@@ -432,13 +470,24 @@ _summary_cache = {}
 def _transcript_summary(path: Path) -> dict:
     stat = path.stat()
     key = str(path.resolve())
-    signature = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    signature = (
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
+    )
     cached = _summary_cache.get(key)
     if cached and cached[0] == signature:
         return cached[1]
     summary = {
-        "ids": set(), "links": [], "human_count": 0, "record_count": 0,
-        "title": "", "fallback_title": "", "message_time": None,
+        "ids": set(),
+        "links": [],
+        "human_count": 0,
+        "record_count": 0,
+        "title": "",
+        "fallback_title": "",
+        "message_time": None,
     }
     with path.open(encoding="utf-8", errors="replace") as stream:
         for line in stream:
@@ -463,7 +512,9 @@ def _transcript_summary(path: Path) -> dict:
                     summary["ids"].add(record["uuid"])
                 timestamp = _message_time(record)
                 if timestamp is not None:
-                    summary["message_time"] = max(summary["message_time"] or timestamp, timestamp)
+                    summary["message_time"] = max(
+                        summary["message_time"] or timestamp, timestamp
+                    )
                 summary["human_count"] += bool(_human_message(record))
     _summary_cache[key] = (signature, summary)
     return summary
@@ -481,13 +532,45 @@ def _project_summaries(project: Path) -> dict:
 
 
 def _summary_chains(summaries: dict) -> list:
-    return _continuation_chains({sid: summary["links"] for sid, summary in summaries.items()})
+    return _continuation_chains(
+        {sid: summary["links"] for sid, summary in summaries.items()}
+    )
 
 
 def _project_counts(project: Path) -> dict:
     summaries = _project_summaries(project)
     chains = _summary_chains(summaries)
-    return {"session_count": len(chains), "historical_segment_count": len(summaries) - len(chains)}
+    return {
+        "session_count": len(chains),
+        "historical_segment_count": len(summaries) - len(chains),
+    }
+
+
+def _session_messaging_names() -> dict:
+    names = {}
+    updated = {}
+    for path in SESSIONS_BASE.glob("*.json"):
+        if not path.stem.isdecimal():
+            continue
+        try:
+            metadata = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(metadata, dict):
+            continue
+        sid = metadata.get("sessionId")
+        name = metadata.get("name")
+        timestamp = metadata.get("updatedAt", 0)
+        if not isinstance(sid, str) or not is_uuid(sid):
+            continue
+        if not isinstance(name, str) or not name.strip():
+            continue
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
+            continue
+        if sid not in names or timestamp > updated[sid]:
+            names[sid] = name.strip()
+            updated[sid] = timestamp
+    return names
 
 
 def _build_sessions(proj: Path) -> dict:
@@ -517,7 +600,9 @@ def _build_sessions(proj: Path) -> dict:
             "record_count": 0,
         }
         try:
-            entry["record_count"] = sum(1 for _ in open(af, "r", errors="replace") if _.strip())
+            entry["record_count"] = sum(
+                1 for _ in open(af, "r", errors="replace") if _.strip()
+            )
         except Exception:
             pass
 
@@ -528,6 +613,9 @@ def _build_sessions(proj: Path) -> dict:
             orphaned_agents.append(entry)
 
     sessions = []
+    messaging_names = (
+        _session_messaging_names() if proj.is_relative_to(PROJECTS_BASE) else {}
+    )
     summaries = _project_summaries(proj)
     for sf in session_files:
         sid = sf.stem
@@ -551,29 +639,34 @@ def _build_sessions(proj: Path) -> dict:
                     rc = sum(1 for _ in open(af, "r", errors="replace") if _.strip())
                 except Exception:
                     pass
-                subagents.append({
-                    "id": af.stem,
-                    "name": af.name,
-                    "path": str(af),
-                    "task": info["task"],
-                    "location": "subagents",
-                    "agent_type": meta.get("agentType", ""),
-                    "description": meta.get("description", ""),
-                    "record_count": rc,
-                })
+                subagents.append(
+                    {
+                        "id": af.stem,
+                        "name": af.name,
+                        "path": str(af),
+                        "task": info["task"],
+                        "location": "subagents",
+                        "agent_type": meta.get("agentType", ""),
+                        "description": meta.get("description", ""),
+                        "record_count": rc,
+                    }
+                )
 
         all_agents = sid_to_agents.get(sid, []) + subagents
-        sessions.append({
-            "id": sid,
-            "title": title,
-            "message_count": summary["human_count"],
-            "record_count": summary["record_count"],
-            "mtime": summary["message_time"] or sf.stat().st_mtime,
-            "size_bytes": sf.stat().st_size,
-            "agents": all_agents,
-            "path": str(sf),
-            "resume_command": f"claude --resume {sid} --dangerously-skip-permissions",
-        })
+        sessions.append(
+            {
+                "id": sid,
+                "title": title,
+                "messaging_name": messaging_names.get(sid),
+                "message_count": summary["human_count"],
+                "record_count": summary["record_count"],
+                "mtime": summary["message_time"] or sf.stat().st_mtime,
+                "size_bytes": sf.stat().st_size,
+                "agents": all_agents,
+                "path": str(sf),
+                "resume_command": f"claude --resume {sid} --dangerously-skip-permissions",
+            }
+        )
 
     by_id = {session["id"]: session for session in sessions}
     conversations = []
@@ -590,9 +683,9 @@ def _build_sessions(proj: Path) -> dict:
             segment["total_message_count"] = len(summary["ids"])
             segment["shared_message_count"] = len(summary["ids"] & latest_ids)
             segment["absent_message_count"] = len(absent)
-            segment["continued_at"] = next((
-                record.get("timestamp") for record in summary["links"]
-            ), None)
+            segment["continued_at"] = next(
+                (record.get("timestamp") for record in summary["links"]), None
+            )
         latest["segments"] = segments
         latest["historical_only_count"] = len(historical_only)
         conversations.append(latest)
@@ -615,8 +708,8 @@ def _get_session_files(session_path: Path) -> dict:
     records = read_jsonl(session_path)
     session_id = session_path.stem
 
-    files: Dict[str, Dict[int, dict]] = {}   # filename -> {version -> version_info}
-    last_user_text: Optional[dict] = None     # {uuid, text} of last real user message
+    files: Dict[str, Dict[int, dict]] = {}  # filename -> {version -> version_info}
+    last_user_text: Optional[dict] = None  # {uuid, text} of last real user message
     # Maps absolute file_path -> {tool_name, user_snapshot} for most recent write/edit per file
     file_tool_map: Dict[str, dict] = {}
 
@@ -638,8 +731,11 @@ def _get_session_files(session_path: Path) -> dict:
                 ]
                 candidate = " ".join(parts).strip()
             # Skip task notifications, context injections, and pure tool_result turns
-            if candidate and not candidate.lstrip().startswith("<task-notification") \
-                    and not candidate.lstrip().startswith("<context"):
+            if (
+                candidate
+                and not candidate.lstrip().startswith("<task-notification")
+                and not candidate.lstrip().startswith("<context")
+            ):
                 last_user_text = {
                     "uuid": r.get("uuid"),
                     "text": candidate[:200].replace("\n", " "),
@@ -712,11 +808,13 @@ def _get_session_files(session_path: Path) -> dict:
     result = []
     for fname in sorted(files):
         versions = sorted(files[fname].values(), key=lambda v: v["version"])
-        result.append({
-            "name": fname,
-            "version_count": len(versions),
-            "versions": versions,
-        })
+        result.append(
+            {
+                "name": fname,
+                "version_count": len(versions),
+                "versions": versions,
+            }
+        )
 
     return {
         "session_id": session_id,
@@ -727,6 +825,7 @@ def _get_session_files(session_path: Path) -> dict:
 
 # ── API: live projects ─────────────────────────────────────────────────────────
 
+
 @app.get("/api/projects")
 def list_projects():
     if not PROJECTS_BASE.exists():
@@ -735,11 +834,13 @@ def list_projects():
     for item in sorted(PROJECTS_BASE.iterdir()):
         if not item.is_dir():
             continue
-        result.append({
-            "id": item.name,
-            "label": item.name.lstrip("-").replace("-", "/"),
-            **_project_counts(item),
-        })
+        result.append(
+            {
+                "id": item.name,
+                "label": item.name.lstrip("-").replace("-", "/"),
+                **_project_counts(item),
+            }
+        )
     return result
 
 
@@ -752,6 +853,7 @@ def list_sessions(project_id: str):
 
 
 # ── API: backups ───────────────────────────────────────────────────────────────
+
 
 @app.get("/api/backups")
 def list_backups():
@@ -775,20 +877,28 @@ def list_backups():
                 pass
 
         proj_dir = item / "projects"
-        project_count = len([p for p in proj_dir.iterdir() if p.is_dir()]) if proj_dir.exists() else 0
+        project_count = (
+            len([p for p in proj_dir.iterdir() if p.is_dir()])
+            if proj_dir.exists()
+            else 0
+        )
 
         fh_dir = item / "file-history"
-        fh_session_count = info.get("domains", {}).get("file_history", {}).get("sessions", 0)
+        fh_session_count = (
+            info.get("domains", {}).get("file_history", {}).get("sessions", 0)
+        )
         if not fh_session_count and fh_dir.exists():
             fh_session_count = len([d for d in fh_dir.iterdir() if d.is_dir()])
 
-        result.append({
-            "date": item.name,
-            "timestamp": info.get("timestamp"),
-            "trigger": info.get("trigger", "unknown"),
-            "project_count": project_count,
-            "fh_session_count": fh_session_count,
-        })
+        result.append(
+            {
+                "date": item.name,
+                "timestamp": info.get("timestamp"),
+                "trigger": info.get("trigger", "unknown"),
+                "project_count": project_count,
+                "fh_session_count": fh_session_count,
+            }
+        )
     return result
 
 
@@ -801,11 +911,13 @@ def list_backup_projects(date: str):
     for item in sorted(proj_dir.iterdir()):
         if not item.is_dir():
             continue
-        result.append({
-            "id": item.name,
-            "label": item.name.lstrip("-").replace("-", "/"),
-            **_project_counts(item),
-        })
+        result.append(
+            {
+                "id": item.name,
+                "label": item.name.lstrip("-").replace("-", "/"),
+                **_project_counts(item),
+            }
+        )
     return result
 
 
@@ -853,6 +965,7 @@ def backup_status():
 
 # ── API: session rename ────────────────────────────────────────────────────────
 
+
 @app.post("/api/session/rename")
 async def rename_session(body: dict):
     path = body.get("path", "").strip()
@@ -873,7 +986,7 @@ async def rename_session(body: dict):
     session_id = fp.stem
     records = [
         {"type": "custom-title", "customTitle": title, "sessionId": session_id},
-        {"type": "agent-name",   "agentName": title,   "sessionId": session_id},
+        {"type": "agent-name", "agentName": title, "sessionId": session_id},
     ]
     with open(fp, "a", encoding="utf-8") as f:
         for r in records:
@@ -884,6 +997,7 @@ async def rename_session(body: dict):
 
 
 # ── API: content ──────────────────────────────────────────────────────────────
+
 
 def _parse_blocks(content) -> List[dict]:
     if isinstance(content, str):
@@ -898,23 +1012,31 @@ def _parse_blocks(content) -> List[dict]:
         if t == "text":
             blocks.append({"type": "text", "text": item.get("text", "")})
         elif t == "tool_use":
-            blocks.append({
-                "type": "tool_use",
-                "id": item.get("id", ""),
-                "name": item.get("name", ""),
-                "input": item.get("input", {}),
-            })
+            blocks.append(
+                {
+                    "type": "tool_use",
+                    "id": item.get("id", ""),
+                    "name": item.get("name", ""),
+                    "input": item.get("input", {}),
+                }
+            )
         elif t == "tool_result":
             rc = item.get("content", "")
             if isinstance(rc, list):
-                parts = [c.get("text", "") for c in rc if isinstance(c, dict) and c.get("type") == "text"]
+                parts = [
+                    c.get("text", "")
+                    for c in rc
+                    if isinstance(c, dict) and c.get("type") == "text"
+                ]
                 rc = "\n".join(parts)
-            blocks.append({
-                "type": "tool_result",
-                "tool_use_id": item.get("tool_use_id", ""),
-                "content": rc,
-                "is_error": item.get("is_error", False),
-            })
+            blocks.append(
+                {
+                    "type": "tool_result",
+                    "tool_use_id": item.get("tool_use_id", ""),
+                    "content": rc,
+                    "is_error": item.get("is_error", False),
+                }
+            )
         elif t == "image":
             blocks.append({**item})
     return blocks
@@ -950,16 +1072,22 @@ def _message_category(record: dict, role: str, blocks: List[dict]) -> str:
         return "skill"
     if _user_command(record, role, blocks):
         return "user-command"
-    if record.get("isMeta") or re.match(
-        r"<(?:system-reminder|task-notification|local-command-caveat|"
-        r"local-command-stdout|local-command-stderr|command-name|"
-        r"command-message|command-args)(?:\s|>)",
-        text,
-    ) or text.startswith((
-        "[Request interrupted by user]",
-        "[Request interrupted by user for tool use]",
-        "[Your previous response had no visible output.",
-    )):
+    if (
+        record.get("isMeta")
+        or re.match(
+            r"<(?:system-reminder|task-notification|local-command-caveat|"
+            r"local-command-stdout|local-command-stderr|command-name|"
+            r"command-message|command-args)(?:\s|>)",
+            text,
+        )
+        or text.startswith(
+            (
+                "[Request interrupted by user]",
+                "[Request interrupted by user for tool use]",
+                "[Your previous response had no visible output.",
+            )
+        )
+    ):
         return "harness-system"
     return "user"
 
@@ -972,10 +1100,10 @@ def get_content(path: str = Query(...), compare_latest: bool = False):
     comparison = None
     if compare_latest and is_uuid(file_path.stem):
         summaries = _project_summaries(file_path.parent)
-        chain = next((
-            chain for chain in _summary_chains(summaries)
-            if file_path.stem in chain
-        ), [file_path.stem])
+        chain = next(
+            (chain for chain in _summary_chains(summaries) if file_path.stem in chain),
+            [file_path.stem],
+        )
         if file_path.stem != chain[-1]:
             latest_ids = summaries[chain[-1]]["ids"]
             selected_ids = summaries[file_path.stem]["ids"]
@@ -993,23 +1121,27 @@ def get_content(path: str = Query(...), compare_latest: bool = False):
         blocks = _parse_blocks(content)
         if not blocks:
             continue
-        messages.append({
-            "uuid": r.get("uuid"),
-            "role": role,
-            "category": _message_category(r, role, blocks),
-            "command": _user_command(r, role, blocks),
-            "timestamp": r.get("timestamp"),
-            "is_sidechain": r.get("isSidechain", False),
-            "absent_from_latest": (
-                r["uuid"] not in latest_ids
-                if latest_ids is not None and r.get("uuid") else None
-            ),
-            "blocks": blocks,
-        })
+        messages.append(
+            {
+                "uuid": r.get("uuid"),
+                "role": role,
+                "category": _message_category(r, role, blocks),
+                "command": _user_command(r, role, blocks),
+                "timestamp": r.get("timestamp"),
+                "is_sidechain": r.get("isSidechain", False),
+                "absent_from_latest": (
+                    r["uuid"] not in latest_ids
+                    if latest_ids is not None and r.get("uuid")
+                    else None
+                ),
+                "blocks": blocks,
+            }
+        )
     return {"messages": messages, "path": str(file_path), "comparison": comparison}
 
 
 # ── API: delete (live only) ───────────────────────────────────────────────────
+
 
 @app.delete("/api/file")
 def delete_file(path: str = Query(...)):
@@ -1025,6 +1157,7 @@ def delete_file(path: str = Query(...)):
 
 
 # ── API: file-history ─────────────────────────────────────────────────────────
+
 
 @app.get("/api/file-history/content")
 def get_file_history_content(path: str = Query(...)):
@@ -1054,13 +1187,15 @@ def get_file_history_diff(path_b: str = Query(...), path_a: str = Query(default=
 
     text_b = fp_b.read_text(encoding="utf-8", errors="replace")
 
-    diff_lines = list(difflib.unified_diff(
-        text_a.splitlines(keepends=True),
-        text_b.splitlines(keepends=True),
-        fromfile=name_a,
-        tofile=fp_b.name,
-        n=3,
-    ))
+    diff_lines = list(
+        difflib.unified_diff(
+            text_a.splitlines(keepends=True),
+            text_b.splitlines(keepends=True),
+            fromfile=name_a,
+            tofile=fp_b.name,
+            n=3,
+        )
+    )
     return {"diff": "".join(diff_lines), "unchanged": not bool(diff_lines)}
 
 
@@ -1104,13 +1239,19 @@ def get_file_history_orphans():
         total_size = sum(f.stat().st_size for f in files)
         mtimes = [f.stat().st_mtime for f in files]
 
-        orphans.append({
-            "session_id": fh_dir.name,
-            "snapshot_count": len(files),
-            "unique_file_count": len(unique_bases),
-            "total_size_bytes": total_size,
-            "last_modified": datetime.fromtimestamp(max(mtimes), tz=timezone.utc).isoformat() if mtimes else None,
-        })
+        orphans.append(
+            {
+                "session_id": fh_dir.name,
+                "snapshot_count": len(files),
+                "unique_file_count": len(unique_bases),
+                "total_size_bytes": total_size,
+                "last_modified": datetime.fromtimestamp(
+                    max(mtimes), tz=timezone.utc
+                ).isoformat()
+                if mtimes
+                else None,
+            }
+        )
 
     return {"orphans": orphans, "count": len(orphans)}
 
@@ -1131,22 +1272,28 @@ def get_orphan_session_files(session_id: str):
         name = f.name
         base = name[: name.rfind("@v")] if "@v" in name else name
         try:
-            version = int(name[name.rfind("@v") + 2:]) if "@v" in name else 1
+            version = int(name[name.rfind("@v") + 2 :]) if "@v" in name else 1
         except ValueError:
             version = 1
         stat = f.stat()
-        groups.setdefault(base, []).append({
-            "filename": name,
-            "version": version,
-            "size": stat.st_size,
-            "path": str(fh_dir / name),
-            "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
-        })
+        groups.setdefault(base, []).append(
+            {
+                "filename": name,
+                "version": version,
+                "size": stat.st_size,
+                "path": str(fh_dir / name),
+                "modified": datetime.fromtimestamp(
+                    stat.st_mtime, tz=timezone.utc
+                ).isoformat(),
+            }
+        )
 
     files = []
     for base in sorted(groups):
         versions = sorted(groups[base], key=lambda v: v["version"])
-        files.append({"base": base, "version_count": len(versions), "versions": versions})
+        files.append(
+            {"base": base, "version_count": len(versions), "versions": versions}
+        )
 
     return {"session_id": session_id, "files": files}
 

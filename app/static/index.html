@@ -483,6 +483,12 @@
 
   /* ── Rename ── */
   .session-title-row { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; }
+  .session-messaging-name {
+    color: var(--accent);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+    margin-bottom: 4px;
+  }
   .session-title-row .session-title { margin-bottom: 0; flex: 1; min-width: 0; }
   .rename-btn {
     background: none; border: none; cursor: pointer;
@@ -853,7 +859,10 @@ function filterPanel(panel) {
       if (session) {
         text += ` ${JSON.stringify({
           id: session.id,
-          segments: (session.segments || []).map(segment => segment.id),
+          segments: (session.segments || []).map(segment => ({
+            id: segment.id,
+            messaging_name: segment.messaging_name ? `@${segment.messaging_name}` : '',
+          })),
           agents: session.agents,
         })}`;
       }
@@ -1419,6 +1428,7 @@ function renderSession(s, readonly) {
            data-compare-latest="${!segment.is_latest}" onclick="viewFileFromEl(this)">
         <div>
           <div class="agent-task">${esc(segment.id)}</div>
+          ${renderMessagingName(segment.messaging_name)}
           <div class="session-meta">${segment.is_latest ? 'Latest segment' : `Historical · ${esc(segment.continued_at || '')}`}</div>
           ${!segment.is_latest ? `<div class="session-meta">${segment.total_message_count} messages · ${segment.shared_message_count} shared with latest · ${segment.absent_message_count} absent from latest</div>` : ''}
           <div class="session-actions" onclick="event.stopPropagation()">
@@ -1460,6 +1470,7 @@ function renderSession(s, readonly) {
         ${!grouped ? `<button class="rename-btn" title="Rename session"
                 onclick="event.stopPropagation(); openRenameModal('${esc(s.path)}', '${esc(s.title)}')">✎</button>` : ''}
       </div>
+      ${renderMessagingName(s.messaging_name)}
       <div class="session-meta">
         <span>${s.message_count} human msgs</span>
         ${grouped ? `<span>${s.historical_only_count} distinct messages absent from latest</span>` : ''}
@@ -1475,6 +1486,11 @@ function renderSession(s, readonly) {
     ${segmentsHtml}
     ${agentsHtml}
   `;
+}
+
+function renderMessagingName(name) {
+  if (!name) return '';
+  return `<div class="session-messaging-name" title="Cross-session messaging name from local session metadata">@${esc(name)}</div>`;
 }
 
 function renderAgent(a, readonly) {

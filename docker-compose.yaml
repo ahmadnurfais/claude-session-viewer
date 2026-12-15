@@ -6,6 +6,7 @@ services:
       - "8888:8000"
     volumes:
       - /home/ahmadnurfais/.claude/projects:/claude/projects:rw
+      - /home/ahmadnurfais/.claude/sessions:/claude/sessions:ro
       - /mnt/linux_data/backup/claude-backups:/backups:rw
       - /home/ahmadnurfais/.claude/file-history:/claude/file-history:rw
     environment:
