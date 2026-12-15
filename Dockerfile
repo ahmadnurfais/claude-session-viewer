@@ -11,7 +11,11 @@ RUN npm run test:markdown
 RUN mkdir -p /assets && \
     cp node_modules/marked/lib/marked.umd.js /assets/marked.umd.js && \
     cp node_modules/dompurify/dist/purify.min.js /assets/purify.min.js && \
-    cp node_modules/github-markdown-css/github-markdown-dark.css /assets/github-markdown-dark.css
+    cp node_modules/github-markdown-css/github-markdown-dark.css /assets/github-markdown-dark.css && \
+    mkdir -p /assets/mermaid && \
+    cp node_modules/mermaid/dist/mermaid.esm.min.mjs /assets/mermaid/ && \
+    mkdir -p /assets/mermaid/chunks && \
+    cp -r node_modules/mermaid/dist/chunks/mermaid.esm.min /assets/mermaid/chunks/
 
 FROM python:3.12-slim
 

@@ -25,6 +25,9 @@ function showMobilePanel(panel) {
       focused.blur();
     }
   }
+  if (panel === "content" && state.renderMarkdown) {
+    renderMermaidDiagrams(document.getElementById("content-area"));
+  }
 }
 
 function showBackupProjects() {

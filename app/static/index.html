@@ -6,6 +6,7 @@
 <title>Claude Session Viewer</title>
 <link rel="stylesheet" href="/static/vendor/github-markdown-dark.css" />
 <link rel="stylesheet" href="/static/mobile.css" />
+<link rel="stylesheet" href="/static/mermaid.css" />
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -665,6 +666,7 @@
 <script src="/static/vendor/marked.umd.js"></script>
 <script src="/static/vendor/purify.min.js"></script>
 <script src="/static/markdown.js"></script>
+<script src="/static/mermaid.js"></script>
 <script src="/static/mobile.js"></script>
 <script>
 // ── State ─────────────────────────────────────────────────────────────────────
@@ -1650,6 +1652,7 @@ function renderContent(data, path) {
   }
 
   area.innerHTML = html;
+  if (state.renderMarkdown) renderMermaidDiagrams(area);
 }
 
 function renderMessage(m, precedingUserUUID = null, index = 0) {
@@ -1819,6 +1822,7 @@ function toggleMessageCollapse(header) {
   const messageHeader = msg.querySelector('.msg-header');
   messageHeader.querySelector('.msg-toggle').textContent = collapsed ? 'Expand' : 'Collapse';
   messageHeader.setAttribute('aria-expanded', String(!collapsed));
+  if (!collapsed && state.renderMarkdown) renderMermaidDiagrams(body);
 }
 
 function toggleTool(id) {

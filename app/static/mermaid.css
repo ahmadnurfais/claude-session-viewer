@@ -1,0 +1,33 @@
+.mermaid-diagram {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg1);
+}
+
+.mermaid-diagram svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.mermaid-diagram:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.mermaid-error {
+  margin-bottom: 6px;
+  color: var(--text1);
+  font-size: 12px;
+}
+
+.mermaid-staging {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
